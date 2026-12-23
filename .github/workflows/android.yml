@@ -1,0 +1,38 @@
+name: Build Hamseda debug APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: uho-global-transcribe-android
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack source
+        working-directory: .
+        run: unzip -oq Hamseda-source-v8.zip -x ".github/*"
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.13' }
+      - name: Fetch ONNX Runtime 1.23.2
+        run: |
+          curl -fL -o /tmp/ort.aar https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.23.2/onnxruntime-android-1.23.2.aar
+          unzip -q /tmp/ort.aar 'jni/*' -d /tmp/ort
+          for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+            mkdir -p app/src/main/distribution/lib/$abi
+            cp /tmp/ort/jni/$abi/libonnxruntime.so app/src/main/distribution/lib/$abi/
+          done
+      - name: Fetch Persian model files
+        run: |
+          mkdir -p app/src/main/assets
+          cp assets_fa/src/main/assets/* app/src/main/assets/
+          BASE=https://github.com/obstino-org/UHO_Global/releases/download/v3.0.0-assets2
+          for f in ASRMODEL_stt_fa_fastconformer_hybrid_large.int8.onnx marblenet2.onnx melfilters.bin melfilters128.bin; do
+            curl -fL --retry 3 -o app/src/main/assets/$f $BASE/$f
+          done
+      - run: gradle :app:assembleDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hamseda-debug-apk
+          path: uho-global-transcribe-android/app/build/outputs/apk/debug/*.apk
